@@ -134,8 +134,8 @@ def test_cli_uses_saved_patient_split_manifest(tmp_path, capsys):
     image_path.touch()
     split_path = tmp_path / "saved-splits.csv"
     split_path.write_text(
-        "image_path,patient_id,label,source_split,assigned_split\\n"
-        "train/NORMAL/person12_1.jpeg,person12,0,train,val\\n",
+        "image_path,patient_id,label,source_split,assigned_split\n"
+        "train/NORMAL/person12_1.jpeg,person12,0,train,val\n",
         encoding="utf-8",
     )
 
