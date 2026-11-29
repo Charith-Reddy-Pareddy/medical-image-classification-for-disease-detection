@@ -7,6 +7,7 @@ from chest_xray_audit.data_manifest import (
     ManifestError,
     find_missing_dataset_inputs,
     load_dataset_manifest,
+    resolve_dataset_paths,
 )
 from chest_xray_audit.kaggle_index import (
     DatasetLayoutError,
@@ -15,16 +16,25 @@ from chest_xray_audit.kaggle_index import (
     find_patient_split_overlaps,
     summarize_assigned_splits,
 )
-from chest_xray_audit.split_manifest import write_patient_split_manifest
+from chest_xray_audit.split_manifest import (
+    load_patient_split_records,
+    write_patient_split_manifest,
+)
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Check local dataset paths from the manifest")
     parser.add_argument("--data-root", type=Path, help="Override the manifest's data directory")
-    parser.add_argument(
+    split_args = parser.add_mutually_exclusive_group()
+    split_args.add_argument(
         "--split-manifest",
         type=Path,
         help="Write patient-level assignments to a CSV file",
+    )
+    split_args.add_argument(
+        "--use-split-manifest",
+        type=Path,
+        help="Use saved patient-level assignments from a CSV file",
     )
     args = parser.parse_args(argv)
 
@@ -38,32 +48,58 @@ def main(argv: list[str] | None = None) -> int:
 
     print("All dataset inputs are present.")
     try:
-        records = build_kaggle_index(manifest, data_root=args.data_root)
-        split_config = manifest.get("patient_split", {})
-        ratios = split_config.get("ratios", {"train": 0.7, "val": 0.15, "test": 0.15})
-        seed = split_config.get("seed", 42)
-        stratify = split_config.get("stratify_by_label", True)
-        assigned = assign_records_to_splits(
-            records,
-            ratios=ratios,
-            seed=seed,
-            stratify_by_label=stratify,
+        if args.use_split_manifest is not None:
+            image_root = resolve_dataset_paths(
+                manifest,
+                data_root=args.data_root,
+            )["kaggle"]["image_dir"]
+            assigned = load_patient_split_records(
+                args.use_split_manifest,
+                image_root=image_root,
+            )
+            records = assigned
+            summary = summarize_assigned_splits(assigned)
+        else:
+            records = build_kaggle_index(manifest, data_root=args.data_root)
+            split_config = manifest.get("patient_split", {})
+            ratios = split_config.get("ratios", {"train": 0.7, "val": 0.15, "test": 0.15})
+            seed = split_config.get("seed", 42)
+            stratify = split_config.get("stratify_by_label", True)
+            assigned = assign_records_to_splits(
+                records,
+                ratios=ratios,
+                seed=seed,
+                stratify_by_label=stratify,
+            )
+            summary = summarize_assigned_splits(assigned)
+    except (DatasetLayoutError, FileNotFoundError, ManifestError, OSError) as exc:
+        action = (
+            "load patient split manifest"
+            if args.use_split_manifest is not None
+            else "index Kaggle images"
         )
-        summary = summarize_assigned_splits(assigned)
-    except (DatasetLayoutError, FileNotFoundError, ManifestError) as exc:
-        print(f"Could not index Kaggle images: {exc}")
+        print(f"Could not {action}: {exc}")
         return 1
 
     overlaps = find_patient_split_overlaps(records)
-    print(f"Indexed {len(records)} Kaggle images.")
+    if args.use_split_manifest is not None:
+        print(
+            f"Loaded {len(records)} Kaggle images from patient split manifest: "
+            f"{args.use_split_manifest}"
+        )
+    else:
+        print(f"Indexed {len(records)} Kaggle images.")
     if overlaps:
         print(f"Patients in multiple source splits: {len(overlaps)}")
 
-    ratio_text = ", ".join(f"{split}={ratios[split]:g}" for split in ("train", "val", "test"))
-    print(
-        f"Patient split settings: seed={seed}, stratify_by_label={stratify}, "
-        f"ratios={ratio_text}"
-    )
+    if args.use_split_manifest is None:
+        ratio_text = ", ".join(
+            f"{split}={ratios[split]:g}" for split in ("train", "val", "test")
+        )
+        print(
+            f"Patient split settings: seed={seed}, stratify_by_label={stratify}, "
+            f"ratios={ratio_text}"
+        )
     print("Assigned patient-level splits:")
     for split in ("train", "val", "test"):
         counts = summary.get(split, {})

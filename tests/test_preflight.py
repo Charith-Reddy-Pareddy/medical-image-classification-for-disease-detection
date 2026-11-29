@@ -119,3 +119,36 @@ def test_cli_writes_patient_split_manifest(tmp_path, capsys):
     }
     assert str(tmp_path) not in output_path.read_text(encoding="utf-8")
     assert f"Wrote patient split manifest: {output_path}" in capsys.readouterr().out
+
+
+def test_cli_uses_saved_patient_split_manifest(tmp_path, capsys):
+    data_root = tmp_path / "datasets"
+    for split in ("train", "val", "test"):
+        for label in ("NORMAL", "PNEUMONIA"):
+            (data_root / "kaggle/chest_xray" / split / label).mkdir(parents=True)
+    (data_root / "nih/images").mkdir(parents=True)
+    (data_root / "nih/Data_Entry_2017_v2020.csv").touch()
+    (data_root / "openi/images").mkdir(parents=True)
+    (data_root / "openi/reports/ecgen-radiology").mkdir(parents=True)
+    image_path = data_root / "kaggle/chest_xray/train/NORMAL/person12_1.jpeg"
+    image_path.touch()
+    split_path = tmp_path / "saved-splits.csv"
+    split_path.write_text(
+        "image_path,patient_id,label,source_split,assigned_split\\n"
+        "train/NORMAL/person12_1.jpeg,person12,0,train,val\\n",
+        encoding="utf-8",
+    )
+
+    result = main(
+        [
+            "--data-root",
+            str(data_root),
+            "--use-split-manifest",
+            str(split_path),
+        ]
+    )
+
+    output = capsys.readouterr().out
+    assert result == 0
+    assert f"Loaded 1 Kaggle images from patient split manifest: {split_path}" in output
+    assert "val: 1 patients, 1 images (NORMAL=1, PNEUMONIA=0)" in output
