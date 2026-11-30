@@ -1,6 +1,7 @@
 """Command-line check for locally available dataset inputs."""
 
 import argparse
+import csv
 from pathlib import Path
 
 from chest_xray_audit.data_manifest import (
@@ -72,7 +73,7 @@ def main(argv: list[str] | None = None) -> int:
                 stratify_by_label=stratify,
             )
             summary = summarize_assigned_splits(assigned)
-    except (DatasetLayoutError, FileNotFoundError, ManifestError, OSError) as exc:
+    except (DatasetLayoutError, ManifestError, OSError, UnicodeError, csv.Error) as exc:
         action = (
             "load patient split manifest"
             if args.use_split_manifest is not None

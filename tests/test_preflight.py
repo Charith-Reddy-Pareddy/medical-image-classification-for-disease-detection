@@ -152,3 +152,31 @@ def test_cli_uses_saved_patient_split_manifest(tmp_path, capsys):
     assert result == 0
     assert f"Loaded 1 Kaggle images from patient split manifest: {split_path}" in output
     assert "val: 1 patients, 1 images (NORMAL=1, PNEUMONIA=0)" in output
+
+
+def test_cli_reports_unreadable_split_manifest(tmp_path, capsys):
+    data_root = tmp_path / "datasets"
+    for split in ("train", "val", "test"):
+        for label in ("NORMAL", "PNEUMONIA"):
+            (data_root / "kaggle/chest_xray" / split / label).mkdir(parents=True)
+    (data_root / "nih/images").mkdir(parents=True)
+    (data_root / "nih/Data_Entry_2017_v2020.csv").touch()
+    (data_root / "openi/images").mkdir(parents=True)
+    (data_root / "openi/reports/ecgen-radiology").mkdir(parents=True)
+    (data_root / "kaggle/chest_xray/train/NORMAL/person12_1.jpeg").touch()
+    split_path = tmp_path / "unreadable-splits.csv"
+    split_path.write_bytes(bytes([255]))
+
+    result = main(
+        [
+            "--data-root",
+            str(data_root),
+            "--use-split-manifest",
+            str(split_path),
+        ]
+    )
+
+    output = capsys.readouterr().out
+    assert result == 1
+    assert "Could not load patient split manifest:" in output
+    assert "codec can't decode" in output
